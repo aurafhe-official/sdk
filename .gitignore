@@ -15,3 +15,11 @@
 !/test/client.test.mjs
 !/test/test_client.py
 !/test/decisions.json
+!/pyproject.toml
+!/sample.go
+!/examples/
+!/examples/verify.mts
+!/examples/verify.py
+!/examples/go/
+!/examples/go/main.go
+!/examples/local-seal.test.mjs

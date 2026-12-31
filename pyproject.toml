@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aurafhe-sdk"
+version = "0.4.0rc2"
+description = "AURA Compute client for service status, signed samples and encrypted operands"
+requires-python = ">=3.10"
+license = "MIT"
+readme = "README.md"
+
+[project.optional-dependencies]
+samples = ["cryptography>=44"]
+
+[project.urls]
+Repository = "https://github.com/aurafhe-official/sdk"
+
+[tool.setuptools]
+py-modules = ["aura_sdk"]
+include-package-data = false

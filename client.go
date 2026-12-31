@@ -162,3 +162,40 @@ func (c Client) Evaluate(ctx context.Context, op string, a, b Ciphertext) (Ciphe
 	}
 	return Ciphertext{a.Domain, id, result["result"]}, nil
 }
+
+// LocalProvider is implemented by the data owner. Do not export secret keys.
+type LocalProvider interface {
+	EncryptInt(context.Context, int64) (Ciphertext, error)
+	DecryptInt(context.Context, Ciphertext) (int64, error)
+}
+
+// CheckProvider runs one synthetic addition. Nil indicates a matching result.
+func (c Client) CheckProvider(ctx context.Context, p LocalProvider) error {
+	if p == nil {
+		return errors.New("aura: missing provider")
+	}
+	id, err := c.Health(ctx)
+	if err != nil {
+		return err
+	}
+	a, err := p.EncryptInt(ctx, 25)
+	if err != nil {
+		return errors.New("aura: local encryption failed")
+	}
+	b, err := p.EncryptInt(ctx, 17)
+	if err != nil {
+		return errors.New("aura: local encryption failed")
+	}
+	if a.Domain != "int" || b.Domain != "int" || a.KeyID != id || b.KeyID != id {
+		return errors.New("aura: provider mismatch")
+	}
+	sum, err := c.Evaluate(ctx, "add", a, b)
+	if err != nil {
+		return err
+	}
+	actual, err := p.DecryptInt(ctx, sum)
+	if err != nil || actual != 42 {
+		return errors.New("aura: wrong result or local decryption failed")
+	}
+	return nil
+}

@@ -1,95 +1,130 @@
 # AURA Compute SDK
 
-**Developer preview**  ·  JavaScript & TypeScript  ·  Python  ·  Go
+**Developer preview 2** · Node.js 22.14+ · TypeScript · Python 3.10+ · Go 1.22+
 
-Check AURA Compute availability, verify a signed reference decision or send two encrypted operands to a compatible AURA coprocessor. Each client uses its language's standard library. This repository contains public client code only.
+Connect an application to [AURA Compute](https://compute.afhe.io), verify a signed decision, and integrate an owner-controlled encryption provider. The public client ships no engine, keys or native binaries.
 
-[Compute](https://compute.afhe.io) · [MCP integration](https://github.com/aurafhe-official/mcp) · [Security and scope](SECURITY.md)
+[First request](#first-request) · [Install](#add-to-an-application) · [Provider contract](#connect-your-encryption-provider) · [Checks](#verify-the-integration) · [Security](SECURITY.md)
 
 ## First request
 
-Use Node.js 22.14 or later. No wallet, installation or credentials are needed for the first two commands.
+In this release directory, run these commands without installing any dependencies.
 
 ```sh
-git clone https://github.com/aurafhe-official/sdk.git
-cd sdk
 node cli.mjs status
-node cli.mjs sample
+node cli.mjs sample order-pass
+node cli.mjs sample borrow-excess
 ```
 
-| Command | Service | What success establishes |
+The two samples should return `decision: true` and `decision: false` respectively. Both must return `mode: "recorded-synthetic"` and `settled: false`. Each client signs a request with an ephemeral key and verifies the pinned record digest and Ed25519 signature. The decision is a replayable reference result. It cannot authorize a payment or demonstrate new FHE execution.
+
+| Choose a path | Requirements | What you can check |
 | --- | --- | --- |
-| `status` | AURA Compute | Returns the reported sandbox mode, native job flag and TLS status. |
-| `sample` | Signed sandbox | Checks the pinned record and signature for a recorded, synthetic order. No settlement takes place. |
-| `health` | Native coprocessor | Checks that the service reports a compute role, no loaded secret key and a key identifier. May require service access. |
+| Hosted samples | Internet access | HTTP integration, signatures, approval and rejection handling |
+| Local encrypted test | Optional node-seal library | Real encrypted addition with Microsoft SEAL and an in-process test transport |
+| Native AURA evaluation | Healthy coprocessor, compatible owner provider and service access | Encrypted arithmetic with local result verification |
 
-**Use synthetic data only.** A signed sample can be replayed. It proves neither fresh execution nor FHE performance. Native evaluation is experimental and requires a separately provisioned encryption provider and compatible service. The public SDK cannot generate keys or decrypt results.
+**Use synthetic inputs only.** If the native service is offline, the SDK returns an error. It never substitutes a recorded result. A native provider is distributed separately.
 
-## Connect your application
+## Add to an application
+
+Use a reviewed copy of this release. In the commands below, `../sdk` is its path relative to your application. The npm package is marked private to prevent accidental publication. Install from the source directory rather than relying on a registry name.
 
 ### JavaScript and TypeScript
 
-Import from a reviewed checkout. The Node entry point includes TypeScript declarations. The package is marked private to prevent accidental npm publication.
+```sh
+npm install --install-links --ignore-scripts ../sdk
+npx --no-install aura-compute sample order-limit
+```
 
 ```js
-import { status, connect } from './index.mjs'
+import { status, sample, cases, connect } from '@aurafhe/sdk'
 
 console.log(await status())
-
-// Obtain both envelopes from the same approved local encryption provider.
-export async function addEncrypted(left, right) {
-  const service = connect({ token: process.env.AURA_ACCESS_TOKEN })
-  return service.evaluate('add', left, right)
-}
+const receipt = await sample('borrow-equal')
+console.log(receipt.caseId, receipt.decision, receipt.settled)
 ```
 
-Each envelope contains a domain (`int` or `float`), a nonsecret `keyId` and an opaque `ciphertext` string. The result uses the same format. Only the selected operation name and two ciphertext strings are included in the evaluation body. The service must already have the matching evaluation context. The client rejects mismatched keys or domains.
+Use ES modules. For TypeScript use NodeNext module resolution. [verify.mts](examples/verify.mts) shows the signed request and a typed integration function. The optional native token belongs on your backend.
 
-### Python 3.10+
+### Python
 
-Run from the checkout or include `aura_sdk.py` in your application. Use `Ciphertext(domain, key_id, ciphertext)` for the local provider's output.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install "../sdk[samples]"
+python ../sdk/examples/verify.py
+```
 
 ```python
-import os
-from aura_sdk import Client, status
+from aura_sdk import Client, Ciphertext, sample, status
 
 print(status())
-
-def add_encrypted(left, right):
-    return Client(os.getenv("AURA_ACCESS_TOKEN")).evaluate("add", left, right)
+print(sample('order-balance'))
 ```
 
-### Go 1.22+
+The samples extra installs cryptography for Ed25519. Use `python -m pip install ../sdk` for just the status and native transport. [verify.py](examples/verify.py) only makes public requests unless you invoke its integration function.
 
-Import the module from a reviewed commit. For local development use a Go workspace with the SDK and your application. Call `aura.Status(ctx)` for availability. Populate `aura.Ciphertext` with the provider's Domain, KeyID and Value.
+### Go
 
-```go
-import (
-    "context"
-    "os"
-    aura "github.com/aurafhe-official/sdk"
-)
+From a new application directory, point your module at the reviewed local source.
 
-func addEncrypted(ctx context.Context, left, right aura.Ciphertext) (aura.Ciphertext, error) {
-    client, err := aura.New(os.Getenv("AURA_ACCESS_TOKEN"))
-    if err != nil {
-        return aura.Ciphertext{}, err
-    }
-    return client.Evaluate(ctx, "add", left, right)
+```sh
+go mod init example.org/aura-integration
+go mod edit -replace github.com/aurafhe-official/sdk=../sdk
+go mod edit -require github.com/aurafhe-official/sdk@v0.0.0
+go run ../sdk/examples/go/main.go
+```
+
+Use `import aura "github.com/aurafhe-official/sdk"`. [main.go](examples/go/main.go) demonstrates a bounded context, status lookup, error handling and a signed decision.
+
+### Supported cases
+
+| Decision | Case identifiers |
+| --- | --- |
+| Approve | `order-pass`, `borrow-equal`, `borrow-max` |
+| Decline | `order-balance`, `order-limit`, `order-zero`, `borrow-excess` |
+
+Enumerate them using `cases` in JavaScript, `CASES` in Python or `aura.Cases()` in Go. Custom order data is never accepted by the sample API.
+
+## Connect your encryption provider
+
+First run `node cli.mjs health`. It contacts the native service. If your deployment requires authentication, configure `AURA_ACCESS_TOKEN` using a secret manager. It is a service credential, never a decryption key.
+
+Implement local encryption and decryption inside your trusted application. The provider must return ciphertexts compatible with the provisioned AURA evaluation context. Do not send another engine's ciphertexts to AURA. This SDK does not implement the proprietary provider.
+
+| Language | Provider methods | Run the 25 + 17 check | Submit a pair |
+| --- | --- | --- | --- |
+| JS / TS | `encryptInt(bigint)`, `decryptInt(envelope)` returning bigint | `await client.checkProvider(provider)` | `await client.evaluate('add', a, b)` |
+| Python | `encrypt_int(int)`, `decrypt_int(envelope)` returning int | `client.check_provider(provider)` | `client.evaluate('add', a, b)` |
+| Go | `aura.LocalProvider` | `client.CheckProvider(ctx, provider)` | `client.Evaluate(ctx, "add", a, b)` |
+
+```js
+import { connect } from '@aurafhe/sdk'
+
+export async function verifyConnection(provider) {
+  const client = connect({ token: process.env.AURA_ACCESS_TOKEN })
+  await client.checkProvider(provider)
+  return client
 }
 ```
 
-## Native evaluation
+For Python use `Client(os.getenv("AURA_ACCESS_TOKEN"))`. For Go use `aura.New(os.Getenv("AURA_ACCESS_TOKEN"))` and handle the returned error. Provider checks perform one synthetic addition and require exactly 42 after local decryption. A successful check demonstrates a matching result for this pair only.
 
-Run `node cli.mjs health` to check the native endpoint. Supply a service token through your deployment's secret manager if required. Never place a token in a URL, a browser bundle or a commit.
+- Pass `{ domain, keyId, ciphertext }`, Python `Ciphertext(domain, key_id, ciphertext)` or Go `aura.Ciphertext{Domain: d, KeyID: id, Value: ct}`. Do not pass customer inputs as strings. See [wire constraints](SECURITY.md).
+- Supported operations are `add`, `sub`, `mul` and `div` over `int` or `float` when advertised by the service. Both inputs must share a domain and key ID. Check numeric range and rounding with the provider.
+- The SDK checks supported functions and the reported compute role, active key ID and absence of a secret key. Only an operation name and two ciphertexts are posted to the native evaluation route. Decrypt locally. Never log operands or credentials.
 
-1. Encrypt locally in a separate, approved client. Keep the decryption key with the data owner.
-2. Choose `add`, `sub`, `mul` or `div`. The SDK checks the advertised operations and the active compute context before submitting the ciphertext pair to `https://api.afhe.io:8443/call`.
-3. Decrypt and verify locally. Before integration, check a known synthetic result, a rejected mismatched key and the provider's numeric limits. Never authorize a payment from a transport response alone.
+| Failure | Next step |
+| --- | --- |
+| HTTP 401 or 403 | Check service access and the backend credential. |
+| HTTP 503, timeout or TLS failure | Check service availability and certificate validity. Stop native work until resolved. |
+| Unsupported operation or key mismatch | Verify advertised capabilities and the provisioned context. Never relabel ciphertexts. |
+| Invalid receipt or wrong result | Reject the response. Review the signer or provider with the service owner. |
 
-A failed request returns an error. The client never substitutes a sandbox result. Check the service and its TLS certificate if health is unavailable. Keep certificate verification enabled.
+## Verify the integration
 
-## Reproduce the checks
+Run the offline suite from this release directory.
 
 ```sh
 node --test test/*.test.mjs
@@ -98,6 +133,15 @@ go test ./...
 go vet ./...
 ```
 
-The offline suite includes 13 public exchange and lending decision vectors. These check expected outcomes in plaintext. Transport tests use synthetic stand-ins to verify request shape and refusal behavior. Run the three CLI checks separately for network diagnostics.
+The 13 offline decision vectors check expected outcomes in plaintext. Transport tests also check refusals, output validation and a wrong locally decrypted result.
 
-[MIT license](LICENSE) covers the public files in this repository.
+For an optional encrypted integration test, use an isolated copy of this directory and Node 24. The external dependency stays outside the public SDK package. No credentials are needed.
+
+```sh
+npm install --no-save --package-lock=false --ignore-scripts node-seal@7.0.0
+node --test examples/local-seal.test.mjs
+```
+
+This test replaces the network with a local test handler. Microsoft SEAL encrypts, adds and decrypts, using temporary keys. It does not contact the native AURA endpoint. See the [source](examples/local-seal.test.mjs) before adapting a provider.
+
+[MIT license](LICENSE) · [Private security reports](https://github.com/aurafhe-official/sdk/security/advisories/new)

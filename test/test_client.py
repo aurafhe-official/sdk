@@ -38,3 +38,25 @@ class Protocol(unittest.TestCase):
     def test_redaction(self):
         self.assertNotIn(A.ciphertext, repr(A))
         self.assertNotIn('fixture', repr(Client('fixture-service-token')))
+
+    @patch('aura_sdk._request')
+    def test_provider(self, req):
+        from unittest.mock import Mock
+        for expected in (42, 43):
+            provider = Mock()
+            provider.encrypt_int.side_effect = [A, B]
+            provider.decrypt_int.return_value = expected
+            req.side_effect = [H, F, H, {'result': B.ciphertext}]
+            if expected == 42:
+                self.assertTrue(Client().check_provider(provider)['verified'])
+            else:
+                with self.assertRaisesRegex(AuraError, 'WRONG_RESULT'):
+                    Client().check_provider(provider)
+            provider.decrypt_int.assert_called_once_with(B)
+
+    @patch('aura_sdk._request')
+    def test_invalid_case(self, req):
+        from aura_sdk import sample
+        with self.assertRaisesRegex(AuraError, 'INVALID_CASE'):
+            sample('unknown')
+        req.assert_not_called()

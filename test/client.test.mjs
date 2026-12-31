@@ -71,3 +71,28 @@ for(const {id,inputs,expected} of cases){
     assert.equal(amount>0n && amount<=available && amount<=limit,expected)
   })
 }
+
+test('only named sandbox cases can be sent',async t=>{
+  const calls=stub(t,[])
+  await assert.rejects(sample('arbitrary'),/INVALID_CASE/)
+  assert.equal(calls.length,0)
+})
+for (const expected of [42n,43n]) {
+  test('provider check with decrypted value '+expected,async t=>{
+    const calls=stub(t,[health,{arity2:['AddCipherInt']},health,{result:right.ciphertext}])
+    const provider={
+      encryptInt:n=>n===25n? left:right,
+      decryptInt:r=>{assert.deepEqual(r,right); return expected}
+    }
+    const check=client.checkProvider(provider)
+    if(expected===42n) assert.deepEqual(await check,{operation:'add', verified:true})
+    else await assert.rejects(check,/WRONG_RESULT/)
+    assert.equal(calls.filter(c=>c.method==='POST').length,1)
+  })
+}
+test('unavailable service stops before provider access',async t=>{
+  stub(t,[new Response(null,{status:503})])
+  const local=t.mock.fn()
+  await assert.rejects(client.checkProvider({encryptInt:local,decryptInt:local}),/HTTP_503/)
+  assert.equal(local.mock.callCount(),0)
+})

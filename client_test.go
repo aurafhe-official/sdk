@@ -49,3 +49,35 @@ func TestCompute(t *testing.T) {
 		}
 	}
 }
+
+type localProvider int64
+
+func (l localProvider) EncryptInt(ctx context.Context, value int64) (Ciphertext, error) {
+	return Ciphertext{"int", "test", "fixture-encrypted-A"}, nil
+}
+func (l localProvider) DecryptInt(ctx context.Context, c Ciphertext) (int64, error) {
+	return int64(l), nil
+}
+func TestProvider(t *testing.T) {
+	saved := transport.Transport
+	defer func() { transport.Transport = saved }()
+	transport.Transport = fake(func(r *http.Request) (*http.Response, error) {
+		data := map[string]string{
+			"/health":    `{"status":"ok","role":"compute","secretKeyLoaded":false,"keyId":"test"}`,
+			"/functions": `{"arity2":["AddCipherInt"]}`,
+			"/call":      `{"result":"fixture-encrypted-B"}`,
+		}[r.URL.Path]
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(data))}, nil
+	})
+	for _, v := range []localProvider{42, 43} {
+		err := (Client{}).CheckProvider(context.Background(), v)
+		if (err == nil) != (v == 42) {
+			t.Fatal("unexpected verification outcome")
+		}
+	}
+}
+func TestUnknownCase(t *testing.T) {
+	if _, err := Sample(context.Background(), "unknown"); err == nil {
+		t.Fatal("unknown case accepted")
+	}
+}

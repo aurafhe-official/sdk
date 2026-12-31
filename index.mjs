@@ -53,9 +53,20 @@ export async function status() {
   return { sandbox: r.sandbox, nativeJobs: r.nativeJobs, tls: r.service.tls }
 }
 
-// Only a fixed public test vector. Verify the pinned receipt, never trust a server-supplied signer.
-export async function sample() {
-  const caseId = 'order-pass'
+const pins = Object.freeze({
+  "order-pass": "09b1664c0a3d335e5e4aa18daa351a238f016cd368634fd6d49148e940330c9a",
+  "order-balance": "961b358c2cf6ca70f194fa282dbf91190ac87364333667291b03fd3c8e4ad7a1",
+  "order-limit": "71134783c59eaaf58c47ebe957675d989ca6eeb8d0dbc9ec2866269860bba339",
+  "order-zero": "9c23afcfb2f9058ed16850297b313e7409921d47cb6111e170e53543ce465855",
+  "borrow-equal": "541beecd7fe2c890e1b3f767b257c726d4b8c8dac937ee4eddcbdc6efba53233",
+  "borrow-excess": "bb7a41074f591f22a7fd73b96979b016166c802500d9b511a2e54df1261124f9",
+  "borrow-max": "73fead6074f41280aaeb9d9440cc557bc4a825905515262e566930ea35547199"
+})
+export const cases = Object.freeze(Object.keys(pins))
+
+// Only public test vectors. Verify the pinned receipt, never trust a server-supplied signer.
+export async function sample(caseId = 'order-pass') {
+  check(typeof caseId === 'string' && Object.hasOwn(pins, caseId), 'INVALID_CASE')
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const nonce = randomBytes(32).toString('base64url')
   const signed = Buffer.from(JSON.stringify(['aura.sandbox.v1', caseId, nonce]))
@@ -73,7 +84,7 @@ export async function sample() {
   const digest = createHash('sha256').update(canonical).digest('hex')
   const signer = createPublicKey({format:'jwk', key:{kty:'OKP', crv:'Ed25519',
     x:'B2V4R7CUqmemhVQqYFHq515Dpa-woZt4K5wfea8ZCi0'}})
-  check(digest === '09b1664c0a3d335e5e4aa18daa351a238f016cd368634fd6d49148e940330c9a' &&
+  check(digest === pins[caseId] &&
     digest === receipt.id && verify(null, Buffer.from(canonical), signer, Buffer.from(receipt.signature, 'base64url')),
     'INVALID_RECEIPT')
   return { mode: r.mode, caseId, decision: record.decision, settled: false, receiptId: digest }
@@ -103,5 +114,17 @@ export function connect({token} = {}) {
     check(Object.keys(r).length === 1 && opaque(r.result))
     return { domain, keyId, ciphertext:r.result }
   }
-  return Object.freeze({health, evaluate})
+  // The private provider implements both callbacks locally. Only synthetic values here.
+  async function checkProvider(provider) {
+    check(typeof provider?.encryptInt === 'function' && typeof provider?.decryptInt === 'function', 'INVALID_PROVIDER')
+    const {keyId} = await health()
+    const a = await provider.encryptInt(25n)
+    const b = await provider.encryptInt(17n)
+    check(a?.keyId === keyId && b?.keyId === keyId && a.domain === 'int' && b.domain === 'int', 'PROVIDER_MISMATCH')
+    const result = await evaluate('add', a, b)
+    const verified = await provider.decryptInt(result)
+    check(verified === 42n, 'WRONG_RESULT')
+    return {operation: 'add', verified: true}
+  }
+  return Object.freeze({health, evaluate, checkProvider})
 }
