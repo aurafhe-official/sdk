@@ -1,0 +1,13 @@
+{
+  "name": "@aurafhe/sdk",
+  "version": "0.4.0-preview.1",
+  "private": true,
+  "description": "AURA Compute status, signed samples and encrypted arithmetic transport",
+  "type": "module",
+  "exports": { ".": { "types": "./index.d.mts", "import": "./index.mjs" } },
+  "files": ["index.mjs", "index.d.mts", "cli.mjs", "SECURITY.md"],
+  "repository": "github:aurafhe-official/sdk",
+  "license": "MIT",
+  "engines": { "node": ">=22.14" },
+  "scripts": { "test": "node --test test/*.test.mjs" }
+}

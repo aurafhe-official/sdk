@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/SECURITY.md
+!/package.json
+!/cli.mjs
+!/index.mjs
+!/index.d.mts
+!/aura_sdk.py
+!/go.mod
+!/client.go
+!/client_test.go
+!/test/
+!/test/client.test.mjs
+!/test/test_client.py
+!/test/decisions.json
